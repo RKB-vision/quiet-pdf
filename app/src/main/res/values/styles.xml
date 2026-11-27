@@ -1,10 +1,10 @@
 <resources>
     <style name="QuietThemeBase" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#80E0C1</item>
-        <item name="android:windowBackground">#111916</item>
-        <item name="android:statusBarColor">#111916</item>
-        <item name="android:navigationBarColor">#111916</item>
+        <item name="android:colorAccent">#FF9CA5</item>
+        <item name="android:windowBackground">#171619</item>
+        <item name="android:statusBarColor">#171619</item>
+        <item name="android:navigationBarColor">#171619</item>
         <item name="android:windowSoftInputMode">adjustResize</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>

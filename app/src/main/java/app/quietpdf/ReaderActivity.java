@@ -20,13 +20,18 @@ import java.util.concurrent.*;
 import org.json.*;
 
 public final class ReaderActivity extends Activity {
-    static final int BG=0xff111916, PANEL=0xff202d28, INK=0xfff1faf5, MUTED=0xffb6cbc0, MINT=0xff80e0c1;
+    static final int BG=0xff171619, PANEL=0xff28262c, INK=0xfffff7f7, MUTED=0xffccc3c8, ACCENT=0xffff9ca5, RED=0xffbd2336;
     final ExecutorService io=Executors.newSingleThreadExecutor();
     final ExecutorService printing=Executors.newSingleThreadExecutor();
     final ArrayList<Recent> recents=new ArrayList<>();
+    final ArrayList<Recent> favorites=new ArrayList<>();
     android.content.SharedPreferences prefs;
-    LinearLayout root, header, footer;
-    TextView counter, bookmark, prev, next;
+    LinearLayout root, header, footer, bottom, matches;
+    TextView counter, bookmark, prev, next, matchLabel;
+    SeekBar scrubber;
+    Uri copySource;
+    boolean copySample, dragging, sepia, vertical, volume;
+    long bytes=-1;
     PageView view;
     Uri uri;
     String name;
@@ -61,10 +66,9 @@ public final class ReaderActivity extends Activity {
         super.onCreate(state);
         prefs=getSharedPreferences("reader",MODE_PRIVATE);
         night=prefs.getBoolean("night",false); width=prefs.getBoolean("width",false);
-        try {
-            JSONArray a=new JSONArray(prefs.getString("recent","[]"));
-            for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);recents.add(new Recent(o.getString("uri"),o.getString("name"),o.getInt("page")));}
-        } catch(JSONException ignored){}
+        sepia=prefs.getBoolean("sepia",false);vertical=prefs.getBoolean("vertical",false);volume=prefs.getBoolean("volume",false);
+        loadLibrary("recent",recents);loadLibrary("favorites",favorites);
+        if(state!=null){copySource=state.getParcelable("copySource");copySample=state.getBoolean("copySample");}
         home();
         if(state!=null && state.getBoolean("sample")) open(null,true,false,state.getInt("page"),null);
         else if(state!=null && state.getString("uri")!=null) open(Uri.parse(state.getString("uri")),false,state.getBoolean("persist"),state.getInt("page"),null);
@@ -72,6 +76,7 @@ public final class ReaderActivity extends Activity {
     }
     @Override public void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out);
+        out.putParcelable("copySource",copySource);out.putBoolean("copySample",copySample);
         if(count>0){out.putBoolean("sample",demo);out.putString("uri",uri==null?null:uri.toString());out.putInt("page",page);out.putBoolean("persist",persist);}
     }
     @Override public void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);receive(i);}
@@ -90,9 +95,9 @@ public final class ReaderActivity extends Activity {
     TextView text(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);return t;}
     GradientDrawable box(int color,int radius){GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(d(radius));return g;}
     TextView button(String s,String desc,boolean accent,Runnable action){
-        TextView t=text(s,14,accent?BG:INK); t.setTypeface(null,Typeface.BOLD);t.setGravity(Gravity.CENTER);
+        TextView t=text(s,14,INK); t.setTypeface(null,Typeface.BOLD);t.setGravity(Gravity.CENTER);
         t.setPadding(d(11),0,d(11),0);t.setMinimumHeight(d(48));t.setMinWidth(d(48));
-        t.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x337ee0c1),box(accent?MINT:PANEL,14),null));
+        t.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x44ffffff),box(accent?RED:PANEL,12),null));
         if(desc!=null)t.setContentDescription(desc); t.setFocusable(true);t.setOnClickListener(v->action.run());
         t.setAccessibilityDelegate(new View.AccessibilityDelegate(){@Override public void onInitializeAccessibilityNodeInfo(View v,android.view.accessibility.AccessibilityNodeInfo info){super.onInitializeAccessibilityNodeInfo(v,info);info.setClassName("android.widget.Button");}});
         return t;
@@ -110,29 +115,39 @@ public final class ReaderActivity extends Activity {
         });root.requestApplyInsets();
     }
     void home(){
-        setFull(false);frame();view=null;
+        setFull(false);frame();view=null;header=footer=bottom=matches=null;
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);root.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
         LinearLayout body=column();body.setPadding(d(22),d(24),d(22),d(24));scroll.addView(body);
-        LinearLayout hero=column();hero.setPadding(d(20),d(18),d(20),d(20));hero.setBackground(box(0xff19352d,24));body.addView(hero,new LinearLayout.LayoutParams(-1,-2));
-        ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.logo);hero.addView(logo,new LinearLayout.LayoutParams(d(50),d(50)));
-        TextView tag=text("YOUR OFFLINE READER",11,MINT);tag.setLetterSpacing(.17f);hero.addView(tag);addGap(hero,7);
+        LinearLayout hero=column();hero.setPadding(d(20),d(18),d(20),d(20));hero.setBackground(box(0xff292128,24));body.addView(hero,new LinearLayout.LayoutParams(-1,-2));
+        ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.logo);logo.setBackground(box(Color.WHITE,12));hero.addView(logo,new LinearLayout.LayoutParams(d(48),d(48)));addGap(hero,12);
+        TextView tag=text("OFFLINE PDF READER",11,ACCENT);tag.setLetterSpacing(.16f);hero.addView(tag);addGap(hero,4);
         TextView h=text("Quiet PDF",34,INK);h.setTypeface(null,Typeface.BOLD);hero.addView(h);
         addGap(hero,4);hero.addView(text("Read your documents without ads, accounts, or distractions.",15,MUTED));
         addGap(hero,18);hero.addView(button("Open a PDF",null,true,this::pick),new LinearLayout.LayoutParams(-1,d(50)));
         addGap(hero,8);hero.addView(button("Try the sample PDF",null,false,()->open(null,true,false,-1,null)),new LinearLayout.LayoutParams(-1,d(48)));
+        if(!favorites.isEmpty()){
+            addGap(body,22);TextView f=text("Favorites",19,INK);f.setTypeface(null,Typeface.BOLD);body.addView(f);addGap(body,8);
+            for(Recent r:favorites)libraryRow(body,r,true);
+        }
         addGap(body,24);LinearLayout bar=row();TextView rt=text("Recent documents",19,INK);rt.setTypeface(null,Typeface.BOLD);bar.addView(rt,new LinearLayout.LayoutParams(0,-2,1));
         if(!recents.isEmpty())addControl(bar,button("Clear", "Clear recent documents",false,()->new AlertDialog.Builder(this).setMessage("Clear your recent list and reading positions? Bookmarks are kept.").setNegativeButton("Cancel",null).setPositiveButton("Clear",(a,b)->{recents.clear();saveRecents();home();}).show()));
         body.addView(bar,new LinearLayout.LayoutParams(-1,-2));addGap(body,8);
         if(recents.isEmpty())body.addView(text("PDFs opened through the file picker will appear here.",14,MUTED));
-        for(Recent r:recents){
-            TextView item=button(r.name+"\nResume on page "+(r.page+1),null,false,()->open(Uri.parse(r.uri),false,true,r.page,null));
-            item.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);item.setPadding(d(14),d(9),d(14),d(9));item.setMaxLines(2);item.setEllipsize(TextUtils.TruncateAt.END);
-            item.setOnLongClickListener(v->{new AlertDialog.Builder(this).setMessage("Remove this PDF from the recent list?").setNegativeButton("Cancel",null).setPositiveButton("Remove",(a,b)->{recents.remove(r);saveRecents();home();}).show();return true;});
-            body.addView(item,new LinearLayout.LayoutParams(-1,-2));addGap(body,7);
-        }
+        for(Recent r:recents)libraryRow(body,r,false);
+    }
+    void libraryRow(LinearLayout body,Recent r,boolean favorite){
+        TextView item=button(r.name+"\nResume on page "+(r.page+1),null,false,()->open(Uri.parse(r.uri),false,true,r.page,null));
+        item.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);item.setPadding(d(14),d(9),d(14),d(9));item.setMaxLines(2);item.setEllipsize(TextUtils.TruncateAt.END);
+        item.setOnLongClickListener(v->{new AlertDialog.Builder(this).setMessage(favorite?"Remove this PDF from favorites?":"Remove this PDF from the recent list?").setNegativeButton("Cancel",null).setPositiveButton("Remove",(a,b)->{if(favorite){favorites.remove(r);saveLibrary("favorites",favorites);}else{recents.remove(r);saveRecents();}home();}).show();return true;});
+        body.addView(item,new LinearLayout.LayoutParams(-1,-2));addGap(body,7);
     }
     void pick(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/pdf");try{startActivityForResult(i,1);}catch(ActivityNotFoundException e){toast("No Android file picker is available.");}}
-    @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(req==1&&result==RESULT_OK&&data!=null&&data.getData()!=null){Uri u=data.getData();if("content".equals(u.getScheme()))open(u,false,grant(u,data.getFlags()),-1,null);}}
+    @Override protected void onActivityResult(int req,int result,Intent data){
+        super.onActivityResult(req,result,data);
+        Uri u=result==RESULT_OK&&data!=null?data.getData():null;
+        if(req==2){Uri source=copySource;boolean sample=copySample;copySource=null;copySample=false;if(u!=null&&"content".equals(u.getScheme())&&(source!=null||sample))writeCopy(source,sample,u);}
+        if(req==1&&u!=null&&"content".equals(u.getScheme()))open(u,false,grant(u,data.getFlags()),-1,null);
+    }
 
     void open(Uri u,boolean sample,boolean saved,int start,String password){
         int id=++document; ++render;++findTask;++thumbTask;nearby.evictAll();count=0;uri=null;query="";hits.clear();result=-1;rotation=0;opening=true;applyAwake();
@@ -150,12 +165,12 @@ public final class ReaderActivity extends Activity {
                     try{android.system.Os.lseek(fd.getFileDescriptor(),0,android.system.OsConstants.SEEK_SET);}
                     catch(android.system.ErrnoException ex){fd.close();fd=null;temporary=File.createTempFile("reader-",".pdf",getCacheDir());try(InputStream in=getContentResolver().openInputStream(u);OutputStream out=new FileOutputStream(temporary)){copy(in,out,null);}fd=ParcelFileDescriptor.open(temporary,ParcelFileDescriptor.MODE_READ_ONLY);}
                 }
-                pdf=Build.VERSION.SDK_INT>=35?Modern.open(fd,password):new PdfRenderer(fd);fd=null;
+                long length=fd.getStatSize();pdf=Build.VERSION.SDK_INT>=35?Modern.open(fd,password):new PdfRenderer(fd);fd=null;
                 int pages=pdf.getPageCount();if(pages<1)throw new IOException();
                 runOnUiThread(()->{
                     if(id!=document||isFinishing())return;
-                    opening=false;uri=u;demo=sample;persist=saved;locked=password!=null;name=title;count=pages;
-                    int resume=0;if(saved)for(Recent r:recents)if(r.uri.equals(u.toString()))resume=r.page;
+                    opening=false;uri=u;demo=sample;persist=saved;locked=password!=null;name=title;count=pages;bytes=length;
+                    int resume=0;if(saved){Recent r=getEntry(recents,u.toString());if(r==null)r=getEntry(favorites,u.toString());if(r!=null)resume=r.page;}
                     page=Math.max(0,Math.min(pages-1,start>=0?start:resume));reader();showPage(page);
                 });
             }catch(Exception e){
@@ -198,31 +213,56 @@ public final class ReaderActivity extends Activity {
         bookmark=button("☆", "Bookmark page",false,this::toggleBookmark);addControl(header,bookmark);
         TextView more=button("⋮","Reader options",false,()->{});more.setTextSize(22);more.setOnClickListener(v->menu(more));addControl(header,more);
         view=new PageView();root.addView(view,new LinearLayout.LayoutParams(-1,0,1));
-        root.addView(footer,new LinearLayout.LayoutParams(-1,-2));
+        bottom=column();root.addView(bottom,new LinearLayout.LayoutParams(-1,-2));
+        matches=row();matches.setPadding(d(8),0,d(8),0);bottom.addView(matches);matches.setVisibility(View.GONE);
+        matches.addView(button("‹","Previous match",false,()->stepMatch(-1)));
+        matchLabel=button("Results","Search results",false,this::results);matches.addView(matchLabel,new LinearLayout.LayoutParams(0,-2,1));
+        addControl(matches,button("›","Next match",false,()->stepMatch(1)));addControl(matches,button("×","Clear search",false,this::clearSearch));
+        scrubber=new SeekBar(this);scrubber.setContentDescription("Page slider");scrubber.setMax(count-1);scrubber.setVisibility(count>1?View.VISIBLE:View.GONE);bottom.addView(scrubber,new LinearLayout.LayoutParams(-1,d(36)));
+        dragging=false;scrubber.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onStartTrackingTouch(SeekBar bar){dragging=true;}
+            public void onProgressChanged(SeekBar bar,int progress,boolean user){if(user){if(dragging)pageCounter(progress);else if(progress!=page)showPage(progress);}}
+            public void onStopTrackingTouch(SeekBar bar){dragging=false;if(bar.getProgress()!=page)showPage(bar.getProgress());else pageCounter(page);}
+        });
+        bottom.addView(footer,new LinearLayout.LayoutParams(-1,-2));
         prev=button("‹","Previous page",false,()->showPage(page-1));footer.addView(prev);
         counter=button("1 / 1",null,false,this::jump);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,-2,1);cp.setMarginStart(d(5));footer.addView(counter,cp);
         next=button("›","Next page",false,()->showPage(page+1));addControl(footer,next);
         addControl(footer,button("Pages","Page thumbnails",false,()->thumbnails(false)));
     }
     void menu(View anchor){
-        PopupMenu menu=new PopupMenu(this,anchor);String[] labels={"Open another PDF","Bookmarks",night?"Turn off night mode":"Night mode",width?"Fit whole page":"Fit page width","Rotate clockwise","Full screen","Keep screen on","Share PDF","Print PDF", "Reading controls", "Copy page text"};
+        PopupMenu menu=new PopupMenu(this,anchor);String[] labels={"Open another PDF","Bookmarks",night?"Turn off night mode":"Night mode",width?"Fit whole page":"Fit page width","Rotate clockwise","Full screen","Keep screen on","Share PDF","Print PDF", "Reading controls", "Copy page text",isFavorite()?"Remove from favorites":"Add to favorites","Save a copy","Document info","Reading preferences"};
         for(int i=0;i<labels.length;i++)menu.getMenu().add(0,i,i,labels[i]);MenuItem awake=menu.getMenu().findItem(6);awake.setCheckable(true);awake.setChecked(prefs.getBoolean("awake",false));applyAwake();
         menu.getMenu().findItem(7).setEnabled(!demo);menu.getMenu().findItem(8).setEnabled(!locked);menu.getMenu().findItem(10).setEnabled(Build.VERSION.SDK_INT>=35&&!locked);
+        menu.getMenu().findItem(11).setEnabled(persist&&uri!=null);
         menu.setOnMenuItemClickListener(item->{switch(item.getItemId()){
             case 0:pick();break;case 1:thumbnails(true);break;
-            case 2:night=!night;prefs.edit().putBoolean("night",night).apply();view.invalidate();break;
+            case 2:night=!night;if(night)sepia=false;prefs.edit().putBoolean("night",night).putBoolean("sepia",sepia).apply();view.invalidate();break;
             case 3:width=!width;prefs.edit().putBoolean("width",width).apply();view.reset();break;
             case 4:rotation=(rotation+90)%360;view.reset();break;
             case 5:setFull(true);break;
             case 6:prefs.edit().putBoolean("awake",!item.isChecked()).apply();applyAwake();break;
             case 7:share();break;case 8:printPdf();break;
-            case 9:new AlertDialog.Builder(this).setTitle("Reading controls").setMessage("Swipe left or right to turn pages. Pinch or double-tap to zoom, and drag to pan. Tap the page counter to jump. Tap once in full screen to bring back the controls.").setPositiveButton("OK",null).show();break;
+            case 9:new AlertDialog.Builder(this).setTitle("Reading controls").setMessage("Swipe to turn pages. Pinch or double-tap to zoom, and drag to pan. Use the slider or tap the page counter to jump. Tap once in full screen to bring back the controls.").setPositiveButton("OK",null).show();break;
             case 10:copyPage();break;
+            case 11:toggleFavorite();break;case 12:saveCopy();break;case 13:documentInfo();break;case 14:preferences();break;
         }return true;});menu.show();
+    }
+    void preferences(){
+        String[] settings={"Sepia page color","Vertical page swipes","Volume buttons turn pages"};boolean[] state={sepia,vertical,volume};
+        new AlertDialog.Builder(this).setTitle("Reading preferences").setMultiChoiceItems(settings,state,(a,b,c)->state[b]=c).setNegativeButton("Cancel",null).setPositiveButton("Apply",(a,b)->{
+            sepia=state[0];vertical=state[1];volume=state[2];if(sepia)night=false;
+            prefs.edit().putBoolean("sepia",sepia).putBoolean("night",night).putBoolean("vertical",vertical).putBoolean("volume",volume).apply();view.invalidate();
+        }).show();
+    }
+    @Override public boolean dispatchKeyEvent(KeyEvent e){
+        int key=e.getKeyCode();if(volume&&view!=null&&count>0&&hasWindowFocus()&&(key==KeyEvent.KEYCODE_VOLUME_UP||key==KeyEvent.KEYCODE_VOLUME_DOWN)){
+            if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)showPage(page+(key==KeyEvent.KEYCODE_VOLUME_DOWN?1:-1));return true;
+        }return super.dispatchKeyEvent(e);
     }
     void applyAwake(){if(count>0&&prefs.getBoolean("awake",false))getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
     void setFull(boolean enabled){
-        full=enabled;if(header!=null)header.setVisibility(enabled?View.GONE:View.VISIBLE);if(footer!=null)footer.setVisibility(enabled?View.GONE:View.VISIBLE);
+        full=enabled;if(header!=null)header.setVisibility(enabled?View.GONE:View.VISIBLE);if(bottom!=null)bottom.setVisibility(enabled?View.GONE:View.VISIBLE);
         // Unlike Window#getInsetsController, the decor view is safe before attachment.
         View decor=getWindow().getDecorView();
         if(Build.VERSION.SDK_INT>=30){
@@ -232,11 +272,12 @@ public final class ReaderActivity extends Activity {
     }
     void jump(){EditText n=new EditText(this);n.setSingleLine(true);n.setHint("1–"+count);n.setInputType(InputType.TYPE_CLASS_NUMBER);n.setText(Integer.toString(page+1));n.selectAll();fieldDialog("Go to page",n,"Go",()->{try{int p=Integer.parseInt(n.getText().toString());if(p<1||p>count)throw new NumberFormatException();showPage(p-1);}catch(NumberFormatException e){toast("Enter a page between 1 and "+count+".");}});}
     void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
+    void pageCounter(int p){counter.setText((p+1)+" / "+count);counter.setContentDescription("Page "+(p+1)+" of "+count+". Go to page");}
 
     void showPage(int target){
         if(target<0||target>=count||view==null)return;
         page=target;int id=document, job=++render;PageView dest=view;
-        counter.setText((target+1)+" / "+count);counter.setContentDescription("Page "+(target+1)+" of "+count+". Go to page");
+        pageCounter(target);scrubber.setProgress(target);
         prev.setEnabled(target>0);prev.setAlpha(target>0?1f:.4f);next.setEnabled(target<count-1);next.setAlpha(target<count-1?1f:.4f);
         bookmarkLabel();remember();applyAwake();
         RenderedPage cached=nearby.get(target);
@@ -265,14 +306,27 @@ public final class ReaderActivity extends Activity {
     void remember(){
         if(!persist||uri==null)return;String key=uri.toString();for(Iterator<Recent> i=recents.iterator();i.hasNext();)if(i.next().uri.equals(key))i.remove();recents.add(0,new Recent(key,name,page));
         while(recents.size()>20)recents.remove(recents.size()-1);saveRecents();
+        Recent f=getEntry(favorites,key);if(f!=null&&(f.page!=page||!f.name.equals(name))){f.page=page;f.name=name;saveLibrary("favorites",favorites);}
     }
-    void saveRecents(){
-        JSONArray a=new JSONArray();for(Recent r:recents){try{a.put(new JSONObject().put("uri",r.uri).put("name",r.name).put("page",r.page));}catch(JSONException ignored){}}
-        prefs.edit().putString("recent",a.toString()).apply();
+    void saveRecents(){saveLibrary("recent",recents);}
+    void saveLibrary(String key,List<Recent> entries){
+        JSONArray a=new JSONArray();for(Recent r:entries){try{a.put(new JSONObject().put("uri",r.uri).put("name",r.name).put("page",r.page));}catch(JSONException ignored){}}
+        prefs.edit().putString(key,a.toString()).apply();
+    }
+    void loadLibrary(String key,List<Recent> entries){
+        try{JSONArray a=new JSONArray(prefs.getString(key,"[]"));for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);entries.add(new Recent(o.getString("uri"),o.getString("name"),o.getInt("page")));}}catch(JSONException ignored){}
+    }
+    Recent getEntry(List<Recent> entries,String key){for(Recent r:entries)if(r.uri.equals(key))return r;return null;}
+    boolean isFavorite(){return uri!=null&&getEntry(favorites,uri.toString())!=null;}
+    void toggleFavorite(){
+        if(!persist||uri==null)return;String key=uri.toString();Recent saved=getEntry(favorites,key);
+        if(saved!=null){favorites.remove(saved);toast("Removed from favorites");}
+        else {if(favorites.size()>=50){toast("Remove a favorite before adding another.");return;}favorites.add(0,new Recent(key,name,page));toast("Added to favorites");}
+        saveLibrary("favorites",favorites);
     }
     String markKey(){return "marks:"+(demo?"sample":uri);}
     Set<String> marks(){return new HashSet<>(prefs.getStringSet(markKey(),Collections.emptySet()));}
-    void bookmarkLabel(){boolean yes=marks().contains(""+page);bookmark.setText(yes?"★":"☆");bookmark.setTextColor(yes?MINT:INK);bookmark.setContentDescription(yes?"Remove bookmark":"Bookmark page");}
+    void bookmarkLabel(){boolean yes=marks().contains(""+page);bookmark.setText(yes?"★":"☆");bookmark.setTextColor(yes?ACCENT:INK);bookmark.setContentDescription(yes?"Remove bookmark":"Bookmark page");}
     void toggleBookmark(){Set<String> set=marks();String item=""+page;boolean removed=set.remove(item);if(!removed)set.add(item);prefs.edit().putStringSet(markKey(),set).apply();bookmarkLabel();toast(removed?"Bookmark removed":"Page bookmarked");}
 
     void thumbnails(boolean saved){
@@ -304,12 +358,12 @@ public final class ReaderActivity extends Activity {
         if(query.isEmpty())fieldDialog("Find in PDF",term,"Find",()->find(term.getText().toString().trim()));
         else {
             LinearLayout wrap=column();wrap.setPadding(d(20),0,d(20),0);wrap.addView(term);TextView summary=text(hits.size()+" matches for “"+query+"”",14,MUTED);wrap.addView(summary);
-            new AlertDialog.Builder(this).setTitle("Find in PDF").setView(wrap).setPositiveButton("Find",(a,b)->find(term.getText().toString().trim())).setNegativeButton("Clear",(a,b)->{++findTask;query="";hits.clear();result=-1;view.invalidate();}).setNeutralButton("Results",(a,b)->results()).show();
+            new AlertDialog.Builder(this).setTitle("Find in PDF").setView(wrap).setPositiveButton("Find",(a,b)->find(term.getText().toString().trim())).setNegativeButton("Clear",(a,b)->clearSearch()).setNeutralButton("Results",(a,b)->results()).show();
         }
     }
     void find(String term){
         if(term.isEmpty()){toast("Enter a word or phrase.");return;}
-        int id=document, task=++findTask, pages=count;query=term;hits.clear();result=-1;view.invalidate();
+        clearSearch();int id=document, task=++findTask, pages=count;query=term;
         ProgressDialog progress=new ProgressDialog(this);progress.setMessage("Searching for “"+term+"”…");progress.setButton(DialogInterface.BUTTON_NEGATIVE,"Cancel",(a,b)->++findTask);progress.setOnCancelListener(a->++findTask);progress.show();
         io.execute(()->{
             ArrayList<Hit> found=new ArrayList<>();boolean capped=false, error=false;
@@ -323,15 +377,19 @@ public final class ReaderActivity extends Activity {
                 if(isFinishing()||isDestroyed())return;progress.dismiss();if(id!=document||task!=findTask)return;
                 hits=found;if(failed){toast("Could not search this document.");return;}
                 if(hits.isEmpty()){toast("No matches. Scanned images aren’t searchable without a text layer.");return;}
-                if(limit)toast("Showing the first 2,000 matches.");results();
+                if(limit)toast("Showing the first 2,000 matches.");updateMatches();results();
             });
         });
     }
     void results(){
         if(hits.isEmpty()){toast("No search results.");return;}
         String[] rows=new String[hits.size()];for(int i=0;i<rows.length;i++)rows[i]="Page "+(hits.get(i).page+1)+"  ·  Match "+(i+1);
-        new AlertDialog.Builder(this).setTitle("Matches for “"+query+"”").setSingleChoiceItems(rows,result,(a,b)->{result=b;a.dismiss();showPage(hits.get(b).page);}).setNegativeButton("Close",null).show();
+        new AlertDialog.Builder(this).setTitle("Matches for “"+query+"”").setSingleChoiceItems(rows,result,(a,b)->{a.dismiss();selectMatch(b);}).setNegativeButton("Close",null).show();
     }
+    void clearSearch(){++findTask;query="";hits.clear();result=-1;updateMatches();if(view!=null)view.invalidate();}
+    void updateMatches(){if(matches!=null){matches.setVisibility(hits.isEmpty()?View.GONE:View.VISIBLE);matchLabel.setText(result<0?hits.size()+" matches":(result+1)+" of "+hits.size()+" matches");}}
+    void stepMatch(int delta){if(!hits.isEmpty())selectMatch(result<0?(delta>0?0:hits.size()-1):(result+delta+hits.size())%hits.size());}
+    void selectMatch(int selected){result=selected;updateMatches();int target=hits.get(selected).page;if(target!=page)showPage(target);else view.invalidate();}
     void copyPage(){
         int id=document,target=page;
         io.execute(()->{
@@ -349,6 +407,26 @@ public final class ReaderActivity extends Activity {
         if(uri==null)return;
         Intent i=new Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         i.setClipData(ClipData.newRawUri(name,uri));try{startActivity(Intent.createChooser(i,"Share PDF"));}catch(RuntimeException e){toast("Sharing is not available for this file.");}
+    }
+    void documentInfo(){
+        String size=bytes<0?"": "\nSize: "+android.text.format.Formatter.formatFileSize(this,bytes);
+        new AlertDialog.Builder(this).setTitle("Document info").setMessage(name+"\n\nPages: "+count+"\nCurrent page: "+(page+1)+size+(locked?"\nPassword-protected":"")).setPositiveButton("OK",null).show();
+    }
+    void saveCopy(){
+        if(uri==null&&!demo)return;
+        String base=name.toLowerCase(Locale.ROOT).endsWith(".pdf")?name.substring(0,name.length()-4):name;
+        Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/pdf").putExtra(Intent.EXTRA_TITLE,base+" - copy.pdf");
+        copySource=uri;copySample=demo;
+        try{startActivityForResult(i,2);}catch(ActivityNotFoundException e){copySource=null;copySample=false;toast("No Android file picker is available.");}
+    }
+    void writeCopy(Uri source,boolean sample,Uri dest){
+        if(dest.equals(source)){toast("Choose a different file for the copy.");return;}
+        printing.execute(()->{
+            try(InputStream in=sample?getAssets().open("sample.pdf"):getContentResolver().openInputStream(source);OutputStream out=getContentResolver().openOutputStream(dest,"wt")){
+                if(out==null)throw new IOException();copy(in,out,null);
+            }catch(Exception e){runOnUiThread(()->toast("Could not save the PDF copy."));return;}
+            runOnUiThread(()->toast("PDF copy saved"));
+        });
     }
     void printPdf(){
         final Uri source=uri;final boolean sample=demo;final int pages=count;final String title=name;
@@ -371,6 +449,7 @@ public final class ReaderActivity extends Activity {
         final Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG|Paint.ANTI_ALIAS_FLAG), marker=new Paint(Paint.ANTI_ALIAS_FLAG);
         final Matrix transform=new Matrix();
         final ColorMatrixColorFilter dark=new ColorMatrixColorFilter(new float[]{-.83f,0,0,0,239,0,-.83f,0,0,0,246,0,0,-.83f,0,250,0,0,0,1,0});
+        final ColorMatrixColorFilter warm=new ColorMatrixColorFilter(new float[]{.96f,0,0,0,5, 0,.88f,0,0,11, 0,0,.74f,0,18, 0,0,0,1,0});
         Bitmap b;int pw,ph;String label="";float zoom=1,x,y;boolean multi;
         final ScaleGestureDetector pinch;final GestureDetector gestures;
         PageView(){
@@ -383,7 +462,9 @@ public final class ReaderActivity extends Activity {
                 @Override public boolean onSingleTapConfirmed(MotionEvent e){return performClick();}
                 @Override public boolean onDoubleTap(MotionEvent e){if(zoom>1.02f)reset();else zoomAt(2.4f,e.getX(),e.getY());return true;}
                 @Override public boolean onScroll(MotionEvent a,MotionEvent c,float dx,float dy){if(!multi&&!pinch.isInProgress()){x-=dx;y-=dy;clamp();invalidate();}return true;}
-                @Override public boolean onFling(MotionEvent a,MotionEvent c,float vx,float vy){if(a==null||multi||zoom>1.04f)return false;float dx=c.getX()-a.getX(),dy=c.getY()-a.getY();if(Math.abs(dx)>d(48)&&Math.abs(dx)>Math.abs(dy)*1.25f){showPage(page+(dx<0?1:-1));return true;}return false;}
+                @Override public boolean onFling(MotionEvent a,MotionEvent c,float vx,float vy){if(a==null||multi||zoom>1.04f)return false;float dx=c.getX()-a.getX(),dy=c.getY()-a.getY();float main=vertical?dy:dx,cross=vertical?dx:dy;
+                    if(vertical&&b!=null&&bh()*base()>getHeight())return false;
+                    if(Math.abs(main)>d(48)&&Math.abs(main)>Math.abs(cross)*1.25f){showPage(page+(main<0?1:-1));return true;}return false;}
             });
         }
         @Override public boolean performClick(){super.performClick();if(full)setFull(false);return true;}
@@ -396,11 +477,11 @@ public final class ReaderActivity extends Activity {
         void clamp(){if(b==null)return;float s=base()*zoom;float mx=Math.max(0,(bw()*s-getWidth())/2), my=Math.max(0,(bh()*s-getHeight())/2);x=Math.max(-mx,Math.min(mx,x));y=Math.max(-my,Math.min(my,y));}
         @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){clamp();}
         @Override protected void onDraw(Canvas c){
-            super.onDraw(c);c.drawColor(night?0xff080d0b:0xff313d37);
+            super.onDraw(c);c.drawColor(night?0xff101013:0xff333037);
             if(b==null){marker.setColor(MUTED);marker.setTextSize(d(15));marker.setTextAlign(Paint.Align.CENTER);c.drawText(label,getWidth()/2f,getHeight()/2f,marker);return;}
             float s=base()*zoom;
             transform.reset();transform.postTranslate(-b.getWidth()/2f,-b.getHeight()/2f);transform.postRotate(rotation);transform.postScale(s,s);transform.postTranslate(getWidth()/2f+x,getHeight()/2f+y);
-            paint.setColorFilter(night?dark:null);c.drawBitmap(b,transform,paint);
+            paint.setColorFilter(night?dark:sepia?warm:null);c.drawBitmap(b,transform,paint);
             if(result>=0&&result<hits.size()&&hits.get(result).page==page){
                 c.save();c.concat(transform);c.scale((float)b.getWidth()/pw,(float)b.getHeight()/ph);marker.setColor(0x99ffbf27);
                 for(RectF rect:hits.get(result).bounds)c.drawRect(rect,marker);c.restore();
