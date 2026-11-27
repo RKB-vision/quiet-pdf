@@ -1,0 +1,4 @@
+<resources>
+    <color name="icon_back">#19352D</color>
+    <item name="ic_launcher" type="mipmap">@drawable/logo</item>
+</resources>
