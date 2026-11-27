@@ -1,6 +1,6 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.quietpdf" android:versionCode="1" android:versionName="1.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.quietpdf" android:versionCode="2" android:versionName="1.0.1">
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35" />
-    <application android:label="Quiet PDF" android:icon="@mipmap/ic_launcher" android:theme="@style/QuietTheme" android:allowBackup="false" android:supportsRtl="true" android:enableOnBackInvokedCallback="false">
+    <application android:label="Quiet PDF" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/QuietTheme" android:allowBackup="false" android:supportsRtl="true" android:enableOnBackInvokedCallback="false">
         <activity android:name=".ReaderActivity" android:exported="true" android:launchMode="singleTop" android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -223,10 +223,12 @@ public final class ReaderActivity extends Activity {
     void applyAwake(){if(count>0&&prefs.getBoolean("awake",false))getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
     void setFull(boolean enabled){
         full=enabled;if(header!=null)header.setVisibility(enabled?View.GONE:View.VISIBLE);if(footer!=null)footer.setVisibility(enabled?View.GONE:View.VISIBLE);
+        // Unlike Window#getInsetsController, the decor view is safe before attachment.
+        View decor=getWindow().getDecorView();
         if(Build.VERSION.SDK_INT>=30){
-            WindowInsetsController controller=getWindow().getInsetsController();
+            WindowInsetsController controller=decor.getWindowInsetsController();
             if(controller!=null){controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);if(enabled)controller.hide(WindowInsets.Type.systemBars());else controller.show(WindowInsets.Type.systemBars());}
-        }else getWindow().getDecorView().setSystemUiVisibility(enabled?(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION):0);
+        }else decor.setSystemUiVisibility(enabled?(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION):0);
     }
     void jump(){EditText n=new EditText(this);n.setSingleLine(true);n.setHint("1–"+count);n.setInputType(InputType.TYPE_CLASS_NUMBER);n.setText(Integer.toString(page+1));n.selectAll();fieldDialog("Go to page",n,"Go",()->{try{int p=Integer.parseInt(n.getText().toString());if(p<1||p>count)throw new NumberFormatException();showPage(p-1);}catch(NumberFormatException e){toast("Enter a page between 1 and "+count+".");}});}
     void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}

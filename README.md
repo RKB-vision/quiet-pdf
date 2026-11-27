@@ -4,6 +4,8 @@ A standalone PDF reader for Android 6.0 and newer, built with the Android framew
 
 [Download the signed APK](https://github.com/RKB-vision/quiet-pdf/releases/latest/download/QuietPDF.apk) on your phone, open it, and follow Android’s install prompt. If prompted, temporarily allow your browser or file manager to install apps from this source. Then tap **Open a PDF** or **Try the sample PDF**. You can also select Quiet PDF from the Android file app’s Open with or Share menu. Printing and sharing use Android system services; printing is disabled for documents opened with a password.
 
+If you installed version 1.0, install version 1.0.1 over it to fix the startup crash. No cache or data reset is needed. GitHub APK installs may require Android’s per-source permission even though the APK is signed. Quiet PDF is not currently distributed through Google Play.
+
 The app caches nearby pages in memory and remembers reading positions for PDFs opened through the Android file picker. Bookmarks, reading positions, and settings stay on the device.
 
 ## Build

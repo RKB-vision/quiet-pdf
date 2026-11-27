@@ -1,0 +1,6 @@
+<resources>
+    <style name="QuietTheme" parent="QuietThemeBase">
+        <item name="android:windowSplashScreenBackground">@color/icon_back</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/logo</item>
+    </style>
+</resources>
